@@ -62,6 +62,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:admin')->group(function () {
         Route::apiResource('mechanics', MechanicController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('services', ServiceController::class)->only(['store', 'update', 'destroy']);
-        Route::apiResource('spareparts',SparepartController::class)->only(['store', 'update', 'destroy']);
+        Route::apiResource('spareparts', SparepartController::class)->only(['store', 'update', 'destroy']);
     });
 });
