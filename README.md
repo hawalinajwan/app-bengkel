@@ -1,33 +1,84 @@
 # Antrian Bengkel
 
-Aplikasi antrian dan servis bengkel mobil. Kasir mendaftarkan kendaraan yang datang, mekanik mengerjakan order dengan jasa dan sparepart, lalu kasir menagih pembayaran. Pelanggan bisa booking slot dari rumah, mengunggah bukti DP, dan melacak progres servis lewat kode pelacakan.
+[![CI](https://github.com/hawalinajwan/app-bengkel/actions/workflows/ci.yml/badge.svg)](https://github.com/hawalinajwan/app-bengkel/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hawalinajwan/app-bengkel)](https://github.com/hawalinajwan/app-bengkel/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Backend Laravel 12 menyediakan REST API dengan Sanctum. Frontend Vue 3 + Vite berisi panel staf dan portal pelanggan.
+Aplikasi antrian dan servis bengkel mobil. Kasir mendaftarkan mobil yang datang, mekanik mengerjakan order berisi jasa dan sparepart, lalu kasir menagih. Pelanggan bisa booking slot dari rumah, mengunggah bukti DP, dan memantau progres servis lewat kode pelacakan atau QR.
 
-## Menjalankan
+Backend Laravel 12 sebagai REST API dengan Sanctum, frontend Vue 3 + Vite dengan Tailwind CSS 4. Data pengembangan disimpan di MySQL XAMPP, pengujian memakai SQLite in-memory.
 
-Backend:
+![Landing page](docs/screenshots/landing.png)
+
+## Fitur
+
+### Panel staf
+
+Papan antrian harian dengan empat kolom status (menunggu, dikerjakan, selesai, dibayar), pemilih tanggal, dan penanda order yang masih tertinggal dari hari sebelumnya. Pendaftaran walk-in cukup satu layar: pelanggan (baru atau lama), kendaraan, dan keluhan sekaligus.
+
+Order dikerjakan dengan menugaskan mekanik, menambah jasa dan sparepart (stok langsung berkurang), dan menulis catatan kondisi kendaraan yang bisa dilihat pelanggan. Pembayaran tunai, transfer, atau QRIS, lengkap dengan kembalian dan struk cetak. Dashboard menampilkan kas hari ini, tagihan yang belum dibayar, order yang perlu ditindak, dan stok menipis.
+
+Master data pelanggan, kendaraan, mekanik, jasa, dan sparepart juga tersedia, termasuk riwayat servis per kendaraan.
+
+### Portal pelanggan, tanpa login
+
+Landing publik memuat layanan, tarif, dan sisa slot besok. Booking per jam dibatasi kapasitas slot, lalu pelanggan mengunggah bukti DP transfer atau QRIS. Setelah servis berjalan, progres bisa dilacak dengan kode atau QR: status, linimasa, estimasi selesai, dan notifikasi browser.
+
+### Aturan yang dijaga di backend
+
+Nomor antrian harian berurutan dan kode pelacakan unik 8 karakter. Stok serta total order dihitung di dalam transaksi database dengan row lock, jadi dua kasir yang menekan tombol bersamaan tidak bisa menjual stok yang sama. Setiap perpindahan status tercatat di `work_order_status_logs`. Booking harus DP dulu sebelum dikonfirmasi, dan saat check-in DP itu masuk sebagai pembayaran awal sehingga kasir hanya menagih sisanya. Endpoint publik memakai resource terbatas: tanpa nama, telepon, email, mekanik, atau id numerik, dan plat nomor disamarkan.
+
+## Tangkapan layar
+
+| Papan antrian | Dashboard |
+|---|---|
+| ![Papan antrian](docs/screenshots/board.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+
+| Booking pelanggan | Status pelacakan |
+|---|---|
+| ![Booking](docs/screenshots/booking.png) | ![Pelacakan](docs/screenshots/track.png) |
+
+Verifikasi DP oleh staf:
+
+![Daftar booking](docs/screenshots/bookings.png)
+
+## Susunan
+
+```
+Vue 3 (Vite, Pinia, Vue Router, Tailwind)
+        │  Axios + Bearer token Sanctum
+        ▼
+Laravel 12 REST API
+        │
+        ├── FormRequest  validasi
+        ├── Controller   memanggil service, mengembalikan resource
+        ├── Service      aturan bisnis & transaksi database
+        └── MySQL (pengembangan), SQLite in-memory (pengujian)
+```
+
+Aturan bisnis hanya ada di `app/Services`. Controller tidak menghitung total, tidak menyentuh stok, dan tidak mengubah status sendiri; frontend cuma menampilkan hasil dan meneruskan pesan error 422 apa adanya.
+
+Tiga service utama: `WorkOrderService` (antrian, stok, status, pembayaran), `BookingService` (slot, DP, check-in), dan `NotificationService` (email dan log notifikasi).
+
+Database berisi 13 tabel aplikasi. Yang paling sering dibuka: `work_orders`, `bookings`, `payments`, `work_order_status_logs`.
+
+## Menjalankan di lokal
+
+Butuh PHP 8.2+, Composer, Node.js 22+, dan MySQL. Saya mengembangkan dan mendemokan proyek ini dengan MySQL bawaan XAMPP di macOS, jadi langkah di bawah mengikuti itu. Kalau MySQL-mu beda (misalnya lewat Homebrew atau Laragon), sesuaikan bagian koneksi di `.env`.
+
+Nyalakan MySQL di `manager-osx.app`, lalu:
 
 ```bash
 cd backend
 cp .env.example .env
 composer install
 php artisan key:generate
+mysql -uroot -e "CREATE DATABASE IF NOT EXISTS bengkel CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 php artisan migrate:fresh --seed
 php artisan serve
 ```
 
-Pengembangan memakai MySQL dari XAMPP: nyalakan **MySQL** di `manager-osx.app`, buat database `bengkel`, lalu:
-
-```bash
-mysql -uroot -e "CREATE DATABASE IF NOT EXISTS bengkel CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-```
-
-`backend/.env` sudah diarahkan ke `DB_CONNECTION=mysql`, host `127.0.0.1`, port `3306`, database `bengkel`, user `root` tanpa kata sandi. Lihat isinya lewat phpMyAdmin (`http://localhost/phpmyadmin`, jalankan Apache di XAMPP) atau `mysql -uroot bengkel`. Pengujian otomatis tetap memakai SQLite `:memory:` sesuai `phpunit.xml`, jadi `php artisan test` tidak menyentuh database `bengkel`. Email tidak dikirim keluar selama `MAIL_MAILER=log`; isinya tercatat di `storage/logs` dan tabel `notification_logs`.
-
-Seeder mengisi booking untuk hari ini, besok, dan lusa, sehingga datanya selalu relevan saat dijalankan. Bila perlu memulihkan data demo tanpa seed ulang, gunakan dump MySQL: `cd backend && mysql -uroot bengkel < database/dumps/demo-2hari.sql`. Dump memuat tanggal pembuatannya; bila demo mundur, jalankan `php artisan migrate:fresh --seed` lalu buat dump baru dengan `mysqldump -uroot bengkel > database/dumps/demo-2hari.sql`.
-
-Frontend:
+Backend jalan di `http://127.0.0.1:8000`. Di terminal lain:
 
 ```bash
 cd frontend
@@ -36,16 +87,17 @@ npm install
 npm run dev
 ```
 
-`frontend/.env` berisi `VITE_API_URL=http://localhost:8000/api`. Untuk produksi jalankan `npm run build`, hasilnya di `frontend/dist`.
+Frontend di `http://localhost:5173`. Halaman `/` untuk publik, panel staf di `/dashboard` setelah login.
 
-Backend berjalan di `http://127.0.0.1:8000`, frontend di `http://localhost:5173`. Halaman `/` adalah landing publik; panel staf ada di `/dashboard` setelah login. Dev server frontend dikunci ke port 5173 agar origin-nya selalu cocok dengan daftar CORS di backend.
+Seeder mengisi booking untuk hari ini, besok, dan lusa, jadi data demo tidak pernah kosong. Kalau tidak mau seed ulang, dump siap pakai ada di `backend/database/dumps/demo-2hari.sql` (`mysql -uroot bengkel < database/dumps/demo-2hari.sql`), tapi tanggalnya ikut tanggal dump dibuat. Untuk demo di hari lain, pakai `migrate:fresh --seed`.
 
-Pengujian:
+## Catatan yang sempat bikin repot
 
-```bash
-cd backend && php artisan test --no-coverage
-cd frontend && npm run build
-```
+- Dev server frontend dikunci ke port 5173 lewat `strictPort`. Tanpa itu Vite pindah ke 5174 kalau port sibuk, dan backend menolak request-nya karena origin tidak ada di `FRONTEND_URL`. Kalau kamu butuh port lain, tambahkan origin barunya ke variabel itu.
+- `php artisan db:show` gagal di MariaDB bawaan XAMPP (`performance_schema.session_status` tidak ada). Itu batasan MariaDB-nya, bukan aplikasi. Pakai phpMyAdmin atau `mysql -uroot bengkel` untuk melihat isi database.
+- `curl` tanpa header `Accept: application/json` ke endpoint ber-token akan membalas 500, karena Laravel mencoba redirect ke route `login` yang memang tidak ada di API murni. Axios selalu mengirim header itu, jadi aplikasi tidak terpengaruh.
+- Email tidak benar-benar terkirim selama `MAIL_MAILER=log`. Isinya masuk `storage/logs` dan tabel `notification_logs`, cukup untuk demo.
+- Folder `tests/Unit` sengaja diberi `.gitkeep`. Kalau kosong dan tidak ikut git, PHPUnit menolak jalan di CI.
 
 ## Akun demo
 
@@ -55,27 +107,46 @@ cd frontend && npm run build
 | Kasir | `kasir1@bengkel.test` | `password` |
 | Kasir | `kasir2@bengkel.test` | `password` |
 
-Kode untuk demo: `TRACK234` (pelacakan order) dan `BKNG2345` (status booking).
+Kode contoh: `TRACK234` (pelacakan order), `BKNG2345` (booking besok), `LUSA2345` (booking lusa).
+
+## Pengujian
+
+```bash
+cd backend && php artisan test        # 49 test, 233 assertion
+cd frontend && npm run build
+```
+
+Test memakai SQLite in-memory lewat `phpunit.xml`, jadi data demo tidak tersentuh. Isinya mencakup aturan antrian dan stok, transisi status, pembayaran, booking dan DP, akses per role, serta keamanan respons endpoint publik.
+
+Format kode: Pint untuk PHP (`backend/vendor/bin/pint`), Prettier untuk Vue dan JS (`cd frontend && npm run format`). Keduanya plus test dan build dijalankan di GitHub Actions pada setiap push ke `main`.
 
 ## Struktur
 
 ```
 backend/
   app/Http/Controllers/Api/   endpoint staf dan publik
-  app/Services/               aturan bisnis work order dan booking
+  app/Http/Resources/         bentuk respons, termasuk Public*Resource
+  app/Services/               aturan bisnis
   app/Models/                 model Eloquent
+  database/migrations/        skema 13 tabel
   database/seeders/           data demo
   tests/Feature/              pengujian alur API
 frontend/
   src/views/                  halaman staf
-  src/views/public/           landing, booking, dan pelacakan
+  src/views/public/           landing, booking, pelacakan
   src/components/             komponen bersama
-  src/assets/tailwind.css     token warna dan utilitas
+  src/assets/tailwind.css     token warna
+docs/
+  ASUMSI.md                   keputusan yang tidak diatur spesifikasi
+  screenshots/                gambar untuk README
 ```
-## Cara kerja singkat
 
-Kasir membuat order lewat `WorkOrderService`, yang menentukan nomor antrian harian, kode pelacakan, dan log status. Mekanik menambah jasa dan sparepart; stok dikurangi dalam transaksi database dengan penguncian baris. Status order bergerak `menunggu` → `dikerjakan` → `selesai` → `dibayar`, dan setiap perpindahan dicatat di `work_order_status_logs`.
+## Dokumentasi lain
 
-Booking publik memakai kapasitas slot per jam. Booking wajib DP transfer/QRIS, dan pelanggan mengunggah bukti sendiri; staf memverifikasi sebelum booking dikonfirmasi. Saat check-in, DP masuk sebagai pembayaran awal sehingga kasir hanya menagih sisanya.
+- [API.md](API.md) daftar endpoint dan contoh payload
+- [DEMO.md](DEMO.md) skenario demo 10 menit
+- [docs/ASUMSI.md](docs/ASUMSI.md) asumsi dan alasan di baliknya
+- [Perencanaan_Proyek_Aplikasi_Antrian_Bengkel.md](Perencanaan_Proyek_Aplikasi_Antrian_Bengkel.md) spesifikasi proyek
+- [CONTRIBUTING.md](CONTRIBUTING.md) cara menyiapkan lingkungan dan aturan yang dijaga
 
-Endpoint lengkap ada di [API.md](API.md), skenario demo di [DEMO.md](DEMO.md), dan keputusan yang tidak diatur spesifikasi di [docs/ASUMSI.md](docs/ASUMSI.md).
+MIT, lihat [LICENSE](LICENSE).
